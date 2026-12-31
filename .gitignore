@@ -1,0 +1,21 @@
+# Database backups
+
+*.sql.zip
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.bak
+
+# Local configuration
+config/local.php
+
+# Git
+.git/
+
+# OS files
+Thumbs.db
+.DS_Store
+desktop.ini
