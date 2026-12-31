@@ -47,10 +47,12 @@ if ($method === 'GET') {
 
 // CREATE ORDER (POST - Handles multipart/form-data for payment proof upload)
 if ($method === 'POST' && ($action === 'create' || empty($action))) {
-    $userId = intval($_POST['user_id'] ?? 4); // Default to demo user
+    // A logged-in customer can only order for themselves
+    $userId = (($_SESSION['user_role'] ?? '') === 'user')
+        ? intval($_SESSION['user_id'])
+        : intval($_POST['user_id'] ?? 4); // Default to demo user
     $productId = intval($_POST['product_id'] ?? 0);
-    $resellerId = !empty($_POST['reseller_id']) ? intval($_POST['reseller_id']) : null;
-    $amount = floatval($_POST['amount'] ?? 0);
+    $resellerId = null; // Never taken from the browser; read from the customer's record below
     $paymentMethod = trim($_POST['payment_method'] ?? 'UPI (GPay)');
     $transactionId = trim($_POST['transaction_id'] ?? ('T' . time()));
     $remarks = trim($_POST['remarks'] ?? '');
@@ -68,9 +70,8 @@ if ($method === 'POST' && ($action === 'create' || empty($action))) {
         sendJsonResponse(['success' => false, 'message' => 'Invalid product'], 404);
     }
 
-    if ($amount <= 0) {
-        $amount = floatval($prod['price']);
-    }
+    // The price comes from the database, not from the form
+    $amount = floatval($prod['price']);
 
     // Handle File Upload (Supports All Images & PDFs)
     $paymentProofPath = 'uploads/proof_default.png';
@@ -93,7 +94,7 @@ if ($method === 'POST' && ($action === 'create' || empty($action))) {
     }
 
 
-    // Check user's referred_by_reseller_id if resellerId is not provided
+    // The reseller comes only from the customer's stored referral
     if (!$resellerId) {
         $uStmt = $pdo->prepare("SELECT referred_by_reseller_id FROM users WHERE id = ?");
         $uStmt->execute([$userId]);
@@ -165,9 +166,9 @@ if ($method === 'POST' && $action === 'approve') {
             sendJsonResponse(['success' => false, 'message' => 'Order not found'], 404);
         }
 
-        if ($order['status'] === 'approved') {
+        if ($order['status'] !== 'pending') {
             $pdo->rollBack();
-            sendJsonResponse(['success' => false, 'message' => 'Order is already approved'], 400);
+            sendJsonResponse(['success' => false, 'message' => 'Only pending orders can be approved'], 400);
         }
 
         // 2. VERIFY STOCK
@@ -226,7 +227,7 @@ if ($method === 'POST' && $action === 'approve') {
                 ->execute([$newSold, $resellerId]);
 
             // Insert into commissions table
-            $cStmt = $pdo->prepare("INSERT INTO commissions (order_id, reseller_id, sale_amount, commission_amount, commission_rate, status) VALUES (?, ?, ?, ?, ?, 'paid')");
+            $cStmt = $pdo->prepare("INSERT INTO commissions (order_id, reseller_id, sale_amount, commission_amount, commission_rate, status) VALUES (?, ?, ?, ?, ?, 'pending')");
             $cStmt->execute([$orderId, $resellerId, $order['amount'], $commissionEarned, $commissionRate]);
         }
 
@@ -272,8 +273,11 @@ if ($method === 'POST' && $action === 'reject') {
         sendJsonResponse(['success' => false, 'message' => 'Order ID is required'], 400);
     }
 
-    $stmt = $pdo->prepare("UPDATE orders SET status = 'rejected', rejection_reason = ? WHERE id = ?");
+    $stmt = $pdo->prepare("UPDATE orders SET status = 'rejected', rejection_reason = ? WHERE id = ? AND status = 'pending'");
     $stmt->execute([$reason, $orderId]);
+    if ($stmt->rowCount() === 0) {
+        sendJsonResponse(['success' => false, 'message' => 'Only pending orders can be rejected'], 400);
+    }
 
     // Sync payment_requests table
     try {

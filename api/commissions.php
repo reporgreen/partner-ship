@@ -42,14 +42,21 @@ if ($method === 'GET') {
 if ($method === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
     $id = intval($input['id'] ?? 0);
-    $status = $input['status'] ?? 'paid';
+
+    // Only a logged-in admin can mark a commission as paid
+    if (($_SESSION['user_role'] ?? '') !== 'admin') {
+        sendJsonResponse(['success' => false, 'message' => 'Please log in as admin.'], 403);
+    }
 
     if (!$id) {
         sendJsonResponse(['success' => false, 'message' => 'Commission ID required'], 400);
     }
 
-    $stmt = $pdo->prepare("UPDATE commissions SET status = ? WHERE id = ?");
-    $stmt->execute([$status, $id]);
+    $stmt = $pdo->prepare("UPDATE commissions SET status = 'paid' WHERE id = ? AND status = 'pending'");
+    $stmt->execute([$id]);
+    if ($stmt->rowCount() === 0) {
+        sendJsonResponse(['success' => false, 'message' => 'Only pending commissions can be marked as paid.'], 400);
+    }
 
-    sendJsonResponse(['success' => true, 'message' => "Commission status updated to $status"]);
+    sendJsonResponse(['success' => true, 'message' => 'Commission marked as paid.']);
 }

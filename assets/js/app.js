@@ -2331,6 +2331,9 @@ function renderCommissionsPage() {
       <td class="fw-bold text-success">₹${c.commission_amount} (${c.commission_rate}%)</td>
       <td><span class="status-badge status-${c.status}">${c.status}</span></td>
       <td>${c.created_at}</td>
+      <td>${AppState.currentRole === 'admin' && c.status === 'pending'
+        ? `<button class="btn btn-sm btn-success" onclick="markCommissionPaid(${Number(c.id)})">Mark as Paid</button>`
+        : ''}</td>
     </tr>
   `).join('');
 
@@ -2339,12 +2342,29 @@ function renderCommissionsPage() {
       <h5 class="fw-bold mb-3">Reseller Commission Records</h5>
       <table class="table table-custom">
         <thead>
-          <tr><th>ID</th><th>Reseller</th><th>Customer</th><th>Product</th><th>Sale Amount</th><th>Commission Earned</th><th>Status</th><th>Date</th></tr>
+          <tr><th>ID</th><th>Reseller</th><th>Customer</th><th>Product</th><th>Sale Amount</th><th>Commission Earned</th><th>Status</th><th>Date</th><th>Action</th></tr>
         </thead>
-        <tbody>${rows || '<tr><td colspan="8" class="text-center text-muted">No commission records yet.</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="9" class="text-center text-muted">No commission records yet.</td></tr>'}</tbody>
       </table>
     </div>
   `;
+}
+
+async function markCommissionPaid(id) {
+  if (!confirm('Have you already sent this money to the reseller?')) return;
+  try {
+    const res = await fetch('api/commissions.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    const data = await res.json();
+    alert(data.message);
+  } catch (err) {
+    alert('Could not update the commission. Please try again.');
+  }
+  await loadData();
+  renderCurrentView();
 }
 
 // 17. Settings Page
